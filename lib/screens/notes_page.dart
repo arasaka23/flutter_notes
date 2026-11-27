@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../cubits/notes_cubit.dart';
+import '../models/note.dart';
 
 class NotesPage extends StatefulWidget {
   const NotesPage({super.key});
@@ -18,12 +19,45 @@ class _NotesPageState extends State<NotesPage> {
     super.dispose();
   }
 
+  // Просмотр полного текста (одинарный клик)
+  void _viewNote(BuildContext context, Note note) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            if (note.isImportant)
+              const Icon(Icons.star, color: Colors.amber)
+            else
+              const Icon(Icons.notes),
+            const SizedBox(width: 8),
+            const Text('Заметка'),
+          ],
+        ),
+        content: SingleChildScrollView(child: Text(note.text)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Закрыть'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Редактирование (долгое нажатие)
   void _editNote(BuildContext context, int index, String oldText) {
     final editController = TextEditingController(text: oldText);
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        content: TextField(controller: editController, maxLines: 3),
+        title: const Text('Редактировать заметку'),
+        content: TextField(
+          controller: editController,
+          maxLines: 3,
+          autofocus: true,
+          decoration: const InputDecoration(border: OutlineInputBorder()),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
@@ -64,27 +98,66 @@ class _NotesPageState extends State<NotesPage> {
             ),
             const SizedBox(height: 20),
             Expanded(
-              child: BlocBuilder<NotesCubit, List<String>>(
+              child: BlocBuilder<NotesCubit, List<Note>>(
                 builder: (context, notes) {
-                  if (notes.isEmpty) return const Center(child: Text('Пусто'));
+                  if (notes.isEmpty) {
+                    return const Center(child: Text('Пусто'));
+                  }
                   return ListView.builder(
                     itemCount: notes.length,
                     itemBuilder: (context, index) {
-                      return Card(
-                        child: ListTile(
-                          title: Text(notes[index]),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit, color: Colors.blue),
-                                onPressed: () => _editNote(context, index, notes[index]),
+                      final note = notes[index];
+                      return Dismissible(
+                        key: ValueKey('note_$index'),
+                        // Свайп вправо - зеленый фон (снять важность)
+                        background: Container(
+                          color: Colors.green,
+                          alignment: Alignment.centerLeft,
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          child: const Icon(Icons.star_border, color: Colors.white),
+                        ),
+                        // Свайп влево - красный фон (удалить)
+                        secondaryBackground: Container(
+                          color: Colors.red,
+                          alignment: Alignment.centerRight,
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          child: const Icon(Icons.delete, color: Colors.white),
+                        ),
+                        confirmDismiss: (direction) async {
+                          if (direction == DismissDirection.endToStart) {
+                            // Свайп влево -> удаляем
+                            context.read<NotesCubit>().deleteNote(index);
+                            return false;
+                          } else {
+                            // Свайп вправо -> снимаем статус важного
+                            context.read<NotesCubit>().clearImportant(index);
+                            return false;
+                          }
+                        },
+                        child: GestureDetector(
+                          // Двойное нажатие - меняем статус
+                          onDoubleTap: () =>
+                              context.read<NotesCubit>().toggleImportant(index),
+                          child: Card(
+                            color: note.isImportant ? Colors.amber.shade100 : null,
+                            child: ListTile(
+                              leading: note.isImportant
+                                  ? const Icon(Icons.star, color: Colors.amber)
+                                  : null,
+                              title: Text(
+                                note.text,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: note.isImportant
+                                      ? FontWeight.bold
+                                      : FontWeight.normal,
+                                ),
                               ),
-                              IconButton(
-                                icon: const Icon(Icons.delete, color: Colors.red),
-                                onPressed: () => context.read<NotesCubit>().deleteNote(index),
-                              ),
-                            ],
+                              onTap: () => _viewNote(context, note),
+                              onLongPress: () =>
+                                  _editNote(context, index, note.text),
+                            ),
                           ),
                         ),
                       );
